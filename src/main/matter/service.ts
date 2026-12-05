@@ -8,7 +8,7 @@ import {
     Seconds,
     ServerNode,
 } from "@matter/main";
-import { MdnsService } from "@matter/protocol";
+import { MdnsService, PeerTimingParameters } from "@matter/protocol";
 import { EventEmitter } from "node:events";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -48,7 +48,18 @@ const FABRIC_LABEL = "matter-control (PC)";
 const MAX_LOG_ENTRIES = 2000;
 
 /** How often to look for devices without a connection. Costs nothing while all are connected. */
-const REDISCOVERY_INTERVAL_MS = 30_000;
+const REDISCOVERY_INTERVAL_MS = 10_000;
+
+/**
+ * How long matter.js waits before trying a device's next address, where its default is 45 seconds.
+ *
+ * A lamp advertises four: link-local, ULA and global IPv6, then IPv4, tried in that order. In
+ * December the lamps stopped answering mDNS over IPv6 while IPv4 kept working, and if the same is
+ * true of the Matter port, the default reaches IPv4 only after two and a half minutes — too long
+ * to sit in the dark. Attempts that start earlier keep running, so a short gap costs a lamp at
+ * most a few extra handshakes it abandons, and a lamp answers well inside two seconds.
+ */
+const ADDRESS_STAGGER = Seconds(2);
 
 /**
  * Apply changes immediately rather than asking the device to fade.
@@ -176,6 +187,9 @@ export class MatterService extends EventEmitter {
             // during controller initialization.
             const cryptoNote = installCryptoCompat();
             if (cryptoNote) this.#log("info", "Crypto", cryptoNote);
+
+            // Read once when the controller's peer set is built, so this too must come first.
+            PeerTimingParameters.defaults.delayBeforeNextAddress = ADDRESS_STAGGER;
 
             const env = Environment.default;
             env.vars.set("storage.path", this.dataDir);
